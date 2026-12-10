@@ -189,7 +189,7 @@ export async function onRequestGet(context) {
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), ms);
     try {
-      const r = await fetch(u, { signal: ctrl.signal, headers: { accept: 'application/json, application/xml, */*', 'user-agent': 'Mozilla/5.0 (compatible; cne-contract-helper)' } });
+      const r = await fetch(u, { redirect: 'error', signal: ctrl.signal, headers: { accept: 'application/json, application/xml, */*', 'user-agent': 'Mozilla/5.0 (compatible; cne-contract-helper)' } });
       return { status: r.status, text: await r.text() };
     } finally { clearTimeout(timer); }
   };
@@ -198,13 +198,13 @@ export async function onRequestGet(context) {
     let resp;
     count(svc, op, 'up');
     try {
-      // 연결 지연(522 등) · 5xx · HTML 오류 페이지면: http 주소로 한 번, 잠시 뒤 https로 한 번 더 시도
+      // 연결 지연(522 등) · 5xx · HTML 오류 페이지면: 같은 HTTPS 주소로 한 번 더 시도
       const bad = (r) => !r || r.status >= 500 || /^\s*error code:\s*5\d\d/i.test(r.text) || /<html/i.test(r.text);
       // 단, 실패가 빨리(12초 안에) 왔을 때만 다시 시도 → 느린 실패를 여러 번 기다리느라 화면이 오래 멈추지 않게
       const t0 = Date.now();
       resp = await get(target).catch(() => null);
       if (bad(resp) && Date.now() - t0 < 12000) {
-        const alt = await get(target.replace(/^https:/, 'http:'), 20000).catch(() => null);
+        const alt = await get(target, 20000).catch(() => null);
         if (!bad(alt)) resp = alt;
       }
       if (!resp) throw new Error('no response');

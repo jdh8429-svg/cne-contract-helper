@@ -210,8 +210,8 @@ console.log('서버 함수');
         return originalFetch(target, options);
       };
       const result = JSON.parse((await call(mod, url)).text);
-      ok(result.ok && attempts.length === 2 && attempts.every(a => a.protocol === 'https:' && a.redirect === 'error'),
-        label + ': 첫 요청과 재시도 모두 HTTPS · 리다이렉트 차단');
+      ok(result.ok && attempts.length === 2 && attempts.every(a => a.protocol === 'https:' && a.redirect === 'manual'),
+        label + ': 첫 요청과 재시도 모두 HTTPS · 리다이렉트 따르지 않음');
     }
   } finally {
     globalThis.fetch = originalFetch;

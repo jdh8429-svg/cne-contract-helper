@@ -189,7 +189,9 @@ export async function onRequestGet(context) {
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), ms);
     try {
-      const r = await fetch(u, { redirect: 'error', signal: ctrl.signal, headers: { accept: 'application/json, application/xml, */*', 'user-agent': 'Mozilla/5.0 (compatible; cne-contract-helper)' } });
+      const r = await fetch(u, { redirect: 'manual', signal: ctrl.signal, headers: { accept: 'application/json, application/xml, */*', 'user-agent': 'Mozilla/5.0 (compatible; cne-contract-helper)' } });
+      // Cloudflare 실행 환경은 redirect:'error'를 지원하지 않아 'manual'로 받고, 리다이렉트(3xx)는 따르지 않고 실패로 처리
+      if (r.status >= 300 && r.status < 400 || r.type === 'opaqueredirect') return { status: 502, text: 'error code: 502 (redirect blocked)' };
       return { status: r.status, text: await r.text() };
     } finally { clearTimeout(timer); }
   };

@@ -196,6 +196,28 @@ console.log('서버 함수');
   ok(!r2.ok && r2.code === 'UPSTREAM' && r2.msg.includes('지연'), `계속 522면 알기 쉬운 안내 (${r2.msg})`);
 }
 {
+  // 인증정보가 포함되는 외부 요청은 재시도까지 HTTPS만 사용하고 리다이렉트를 따르지 않음.
+  const originalFetch = globalThis.fetch;
+  try {
+    for (const [mod, url, label] of [
+      [g2b, 'http://x/api/g2b?svc=bid&op=getBidPblancListInfoServcPPSSrch&inqryDiv=1', '나라장터'],
+      [law, 'http://x/api/law?mode=list&query=계약', '법제처'],
+    ]) {
+      const attempts = [];
+      globalThis.fetch = async (target, options) => {
+        attempts.push({ protocol: new URL(target).protocol, redirect: options?.redirect });
+        if (attempts.length === 1) return new Response('일시적 오류', { status: 503 });
+        return originalFetch(target, options);
+      };
+      const result = JSON.parse((await call(mod, url)).text);
+      ok(result.ok && attempts.length === 2 && attempts.every(a => a.protocol === 'https:' && a.redirect === 'error'),
+        label + ': 첫 요청과 재시도 모두 HTTPS · 리다이렉트 차단');
+    }
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+}
+{
   // 지난 기간은 오래 보관 (호출 최소화)
   const kst = (d) => new Date(Date.now() + 9 * 3600e3 - d * 864e5).toISOString().slice(0, 10).replace(/-/g, '');
   const F = (svc, q) => g2b.freshSeconds(svc, 'x', new URLSearchParams(q));

@@ -1,5 +1,5 @@
 'use strict';
-/* 충청남도교육청 계약 업무 도우미 - 화면 스크립트
+/* 충청남도교육청 계약 검색 도우미 - 화면 스크립트
  * 모든 외부 API 호출은 /api/g2b, /api/law (Cloudflare Pages Functions 또는 같은 코드를 감싼 Vercel 함수) 를 거칩니다.
  * 인증키는 서버 환경변수에만 있고 이 파일에는 없습니다.
  * 화면 상태(메뉴·탭·선택한 상세)는 주소(#...)에 기록되어 브라우저 뒤로 가기로 돌아갈 수 있습니다. */
@@ -2375,7 +2375,7 @@
       $('#nav').innerHTML = ROUTES.map((x) => `<a href="#${x.id}" ${x.id === r.id ? 'aria-current="page"' : ''}><span class="dot" aria-hidden="true"></span><span>${x.label}</span></a>`).join('');
       $('#ptitle').textContent = r.label;
       $('#psub').textContent = r.sub;
-      document.title = `${r.label} · 충청남도교육청 계약 업무 도우미`;
+      document.title = `${r.label} · 충청남도교육청 계약 검색 도우미`;
       r.render(view, arg, params);
       const pos = savedScroll();
       if (pos != null) requestAnimationFrame(() => window.scrollTo(0, pos)); else window.scrollTo(0, 0);

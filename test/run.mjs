@@ -362,7 +362,7 @@ if (chromium) {
       ok(calls.length === 0, `[${vp.name}] 메뉴를 오가도 다시 호출하지 않음 (${calls.length}회)`);
     }
     ok(await page.locator('#nav a').count() === 8, `[${vp.name}] 메뉴 8개`);
-    ok((await page.textContent('.brand')).includes('충청남도교육청 계약 업무 도우미'), `[${vp.name}] 제목`);
+    ok((await page.textContent('.brand')).includes('충청남도교육청 계약 검색 도우미'), `[${vp.name}] 제목`);
     await page.waitForSelector('#crecent table');
     ok(await page.locator('#crecent tbody tr').count() > 0, `[${vp.name}] 우리 기관 최근 계약 표시`);
     ok((await page.textContent('#clist a.linkbtn >> nth=0')).includes('급식기구'), `[${vp.name}] 계약 목록 최근순 정렬`);

@@ -661,6 +661,26 @@ if (chromium) {
     await ctx.close();
   }
   {
+    // 기관명 일부만 입력: 상위 교육청 이름으로 받아 와서 이름이 들어 있는 것만 남김
+    const ctx = await browser.newContext({ viewport: { width: 1366, height: 900 } });
+    const page = await ctx.newPage();
+    await page.route(/fonts\.(googleapis|gstatic)\.com/, (r) => r.fulfill({ status: 200, contentType: 'text/css', body: '' }));
+    await page.goto(base + '/#settings');
+    await page.evaluate(() => localStorage.setItem('cne.settings', JSON.stringify({ insttNm: '논산계룡교육지원청', insttDivCd: '1', bizs: ['용역'] })));
+    calls.length = 0;
+    await page.goto(base + '/#contract');
+    await page.reload();
+    await page.waitForFunction(() => document.querySelector('#clist') && !document.querySelector('#clist .loading') && document.querySelector('#clist').textContent.trim());
+    const asked = calls.filter((u) => u.pathname.endsWith('getCntrctInfoListServcPPSSrch')).map((u) => u.searchParams.get('insttNm'));
+    ok(asked.length && asked.every((v) => v === '충청남도교육청'), `[기관명 일부] '논산계룡교육지원청' → 나라장터에는 '충청남도교육청'으로 요청 (${[...new Set(asked)]})`);
+    ok((await page.textContent('#clist')).includes('조건에 맞는 계약이 없습니다'), '[기관명 일부] 이름이 들어 있지 않은 계약(충청남도교육청 본청)은 걸러냄');
+    await page.evaluate(() => localStorage.setItem('cne.settings', JSON.stringify({ insttNm: '충청남도교육청', insttDivCd: '1', bizs: ['용역'] })));
+    await page.reload();
+    await page.waitForSelector('#clist table');
+    ok(await page.locator('#clist tbody tr').count() > 0, '[기관명 일부] 충청남도교육청은 그대로 전체 표시');
+    await ctx.close();
+  }
+  {
     // 운영계정에서도 7일 제한이 남아 있는 경우: 31일이 거절되면 7일씩 나눠 다시 조회하고 기억함
     globalThis.FAKE_LIMIT = 7;
     const ctx = await browser.newContext({ viewport: { width: 1366, height: 900 } });

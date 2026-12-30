@@ -87,6 +87,13 @@ function fixture(urlStr) {
   if (op === 'getBidPblancListInfoPrtcptPsblRgn') return wrap([{ prtcptPsblRgnNm: '충청남도' }]);
   if (/BsisAmount$/.test(op)) return wrap([{ bssamt: '890000000', bssamtOpenDt: '2026-10-20 10:00', rsrvtnPrceRngBgnRate: '-2', rsrvtnPrceRngEndRate: '+2' }]);
   if (/ChgHstry/.test(op)) return wrap([{ chgDt: '2026-10-16 09:00', chgItemNm: '입찰마감일시', bfchgVal: '2026-11-05', afchgVal: '2026-11-12' }]);
+  // 수요기관 목록(이름 중간 일부로 검색, 등록연도별): 2006년 · 2021년에 등록된 기관만 있다고 가정
+  if (op === 'getDminsttInfo02') {
+    const all = { 2006: ['충청남도교육청 충청남도논산계룡교육지원청 계룡중학교', '충청남도 논산시'], 2021: ['충청남도교육청 충청남도논산계룡교육지원청 성심유치원', '충청남도교육청 충청남도천안교육지원청 천안가람초등학교', '경기도교육청 경기도성남교육지원청 성남고등학교', '서울특별시교육청 서울고등학교', '부산광역시교육청 부산고등학교', '대구광역시교육청 대구고등학교'] };
+    const y = String(u.searchParams.get('inqryBgnDt') || '').slice(0, 4);
+    const q = u.searchParams.get('dminsttNm') || '';
+    return wrap((all[y] || []).filter((n) => n.includes(q)).map((n) => ({ dminsttNm: n })));
+  }
   if (op === 'getPrcrmntCorpBasicInfo02' && u.searchParams.get('bizno') === '3052852824') return wrap([{ bizno: '3052852824', corpNm: '우영테크', rgnNm: '경기도 화성시' }]);
   if (op === 'getPrcrmntCorpBasicInfo02' && u.searchParams.get('bizno') === '2223334445') return wrap([{ bizno: '2223334445', corpNm: '라마바(주)', rgnNm: '서울특별시 강남구' }]);
   if (op === 'getPrcrmntCorpBasicInfo02') return wrap([{ bizno: '1234567890', corpNm: '가나다정보통신(주)', ceoNm: '홍길동', adrs: '충청남도 홍성군', telNo: '041-000-0000', corpBsnsDivNm: '물품,용역', opbizDt: '2001-01-01 00:00:00' }]);
@@ -672,10 +679,21 @@ if (chromium) {
     await page.reload();
     await page.waitForFunction(() => document.querySelector('#clist') && !document.querySelector('#clist .loading') && document.querySelector('#clist').textContent.trim());
     const asked = calls.filter((u) => u.pathname.endsWith('getCntrctInfoListServcPPSSrch')).map((u) => u.searchParams.get('insttNm'));
-    ok(asked.length && asked.every((v) => v === '충청남도교육청'), `[기관명 일부] '논산계룡교육지원청' → 나라장터에는 '충청남도교육청'으로 요청 (${[...new Set(asked)]})`);
-    ok((await page.textContent('#clist')).includes('조건에 맞는 계약이 없습니다'), '[기관명 일부] 이름이 들어 있지 않은 계약(충청남도교육청 본청)은 걸러냄');
+    ok(asked.length && asked.every((v) => v === '충청남도교육청 충청남도논산계룡교육지원청'), `[기관명 일부] '논산계룡교육지원청' → 수요기관 목록에서 정식 이름을 찾아 요청 (${[...new Set(asked)]})`);
+    const scopeOf = (nm) => page.evaluate(async (n) => { localStorage.setItem('cne.settings', JSON.stringify({ insttNm: n, insttDivCd: '1', bizs: ['용역'] })); return n; }, nm);
+    for (const [nm, want] of [['논산계룡교육', '충청남도교육청 충청남도논산계룡교육지원청'], ['논산시', '충청남도 논산시'], ['고등학교', '충청남도교육청']]) {
+      await scopeOf(nm); calls.length = 0;
+      await page.goto(base + '/#settings'); await page.reload();
+      await page.waitForFunction(() => /조회 범위:|너무 많|확인하지/.test(document.querySelector('#instscope').textContent));
+      const label = await page.textContent('#instscope');
+      ok(label.includes(want), `[기관명 일부] '${nm}' → 조회 범위 '${want}' 표시 (${label.trim().slice(0, 60)})`);
+    }
+    await scopeOf('논산'); calls.length = 0;
+    await page.goto(base + '/#settings'); await page.reload();
+    await page.waitForFunction(() => /조회 범위:|너무 많|확인하지/.test(document.querySelector('#instscope').textContent));
+    ok(/충청남도 논산시.*충청남도논산계룡교육지원청/.test(await page.textContent('#instscope')), `[기관명 일부] '논산' → 찾은 기관 2곳을 모두 조회 (${(await page.textContent('#instscope')).trim().slice(0, 60)})`);
     await page.evaluate(() => localStorage.setItem('cne.settings', JSON.stringify({ insttNm: '충청남도교육청', insttDivCd: '1', bizs: ['용역'] })));
-    await page.reload();
+    await page.goto(base + '/#contract'); await page.reload();
     await page.waitForSelector('#clist table');
     ok(await page.locator('#clist tbody tr').count() > 0, '[기관명 일부] 충청남도교육청은 그대로 전체 표시');
     await ctx.close();

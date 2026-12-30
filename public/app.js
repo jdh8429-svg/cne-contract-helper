@@ -554,35 +554,74 @@
     return true;
   }
 
-  // 기관명 범위: 나라장터는 기관명을 '앞부분부터' 일치할 때만 찾음
+  // 기관명 범위: 나라장터 계약 · 공고 · 낙찰 API는 기관명을 '앞부분부터' 일치할 때만 찾음
   // (실제 이름 예: '충청남도교육청 충청남도논산계룡교육지원청 계룡중학교')
-  // → 교육지원청 · 학교 등은 상위 교육청 이름으로 받아 온 뒤, 입력한 이름이 들어 있는 것만 남김
+  // → 사용자정보(수요기관) API는 이름 중간 일부로도 찾아지므로, 거기서 정식 이름을 알아내 앞부분을 만듦
+  //   · 찾은 기관이 1~3곳: 그 정식 이름(앞부분)으로 바로 조회 (소속 기관 포함)
+  //   · 여러 곳이지만 상위 기관이 1~3곳: 상위 기관으로 받아 와서 입력한 이름이 들어간 것만 남김
+  //   · 교육 기관 이름인데 전국에 너무 많음(예: 고등학교): 충청남도교육청 안에서만 이름으로 거름
   const EDU_PART = /교육지원청|교육청|학교|유치원|교육원|도서관|연구원|연수원|수련원|체험|과학관|학생|교육/;
-  function instScope() {
-    const raw = String(settings.insttNm || '').trim().replace(/\s+/g, ' ');
-    const m = raw.match(/^(\S+교육청)(?:\s|$)/);
-    const parent = m ? m[1] : EDU_PART.test(raw) ? DEFAULTS.insttNm : '';
-    if (!parent || parent === raw) return { server: raw, test: null };
-    const want = raw.replace(/\s/g, '');
-    return { server: parent, test: (...names) => names.some((n) => String(n || '').replace(/\s/g, '').includes(want)) };
+  const SCOPE_TTL = 7 * 86400e3;
+  const scopeMemo = new Map();
+  const nsp = (v) => String(v || '').replace(/\s/g, '');
+  function getScope(name) {
+    const raw = String(name == null ? settings.insttNm : name).trim().replace(/\s+/g, ' ');
+    if (scopeMemo.has(raw)) return scopeMemo.get(raw);
+    const saved = store.get('cne.scope.' + raw, null);
+    const p = saved && Date.now() - saved.t < SCOPE_TTL && saved.v ? Promise.resolve(saved.v) : resolveScope(raw).then((v) => { if (v.mode !== 'error') store.set('cne.scope.' + raw, { t: Date.now(), v }); return v; });
+    scopeMemo.set(raw, p);
+    p.then((v) => { if (v.mode === 'error') scopeMemo.delete(raw); });
+    return p;
   }
-  // 계약 한 건이 우리 기관 것인지 (수요기관 기준이면 수요기관 목록도 봄)
-  const contractMine = (sc, x) => (settings.insttDivCd === '2' ? sc.test(x.cntrctInsttNm, x.dminsttList) : sc.test(x.cntrctInsttNm));
+  async function resolveScope(raw) {
+    const want = nsp(raw);
+    // 시 · 도교육청 이름 그 자체(예: 충청남도교육청)는 그대로
+    if (/^\S+교육청$/.test(raw)) return { mode: 'prefix', names: [raw], label: raw };
+    const now = today().getFullYear();
+    const yrs = []; for (let y = 2001; y <= now; y++) yrs.push(y);
+    const res = await Promise.allSettled(yrs.map((y) => g2b('usr', 'getDminsttInfo02', { inqryDiv: 1, inqryBgnDt: `${y}01010000`, inqryEndDt: `${y}12312359`, dminsttNm: raw, numOfRows: 999 })));
+    const fails = res.filter((r) => r.status === 'rejected').length;
+    if (fails === res.length) return { mode: 'error', msg: '기관 이름을 확인하지 못했습니다: ' + res[0].reason.message };
+    let broad = false;
+    const names = new Set();
+    res.forEach((r) => { if (r.status !== 'fulfilled') return; if (r.value.totalCount > r.value.items.length) broad = true; r.value.items.forEach((x) => { const n = String(x.dminsttNm || '').trim().replace(/\s+/g, ' '); if (n) names.add(n); }); });
+    // 정식 이름에서 입력한 글자가 처음 다 들어가는 곳까지를 앞부분으로
+    const pre = new Set();
+    names.forEach((n) => { const seg = n.split(' '); for (let i = 1; i <= seg.length; i++) { const q = seg.slice(0, i).join(' '); if (nsp(q).includes(want)) { pre.add(q); break; } } });
+    if (nsp(raw) && !names.size && !EDU_PART.test(raw)) return { mode: 'prefix', names: [raw], label: raw, note: '나라장터 기관 목록에서 찾지 못해 입력한 그대로(앞부분 일치) 조회합니다.' };
+    const list = [...pre].filter((q) => ![...pre].some((o) => o !== q && q.startsWith(o + ' '))).sort();
+    if (!broad && list.length && list.length <= 3) return { mode: 'prefix', names: list, label: list.join(', ') };
+    const parents = [...new Set(list.map((q) => q.split(' ')[0]))];
+    if (!broad && parents.length && parents.length <= 3) return { mode: 'filter', names: parents, want, label: `${parents.join(', ')} 중 '${raw}'이(가) 들어간 기관 ${list.length}곳` };
+    if (EDU_PART.test(raw)) return { mode: 'filter', names: [DEFAULTS.insttNm], want, label: `${DEFAULTS.insttNm} 중 '${raw}'이(가) 들어간 기관`, note: names.size ? `전국에 '${raw}'이(가) 들어간 기관이 많아 충청남도교육청 안에서만 찾습니다.` : '' };
+    return { mode: 'error', msg: `'${raw}'이(가) 들어간 기관이 너무 많습니다 (${names.size}곳 이상). 이름을 더 자세히 입력하세요. 예: ${[...names].slice(0, 2).join(' / ')}` };
+  }
+  // 범위(sc)의 기관명마다 조회해서 합침. filter 모드면 입력한 이름이 들어간 것만 남김
+  async function instQuery(fn, pick, keyOf) {
+    const sc = await getScope();
+    if (sc.mode === 'error') throw new Error(sc.msg);
+    const rs = await Promise.all(sc.names.map((nm) => fn(nm, sc)));
+    const seen = new Set();
+    const out = { items: [], totalCount: 0, truncated: false, failed: 0, stale: false };
+    rs.forEach((r) => {
+      out.truncated = out.truncated || r.truncated; out.failed += r.failed || 0; out.stale = out.stale || r.stale;
+      r.items.forEach((x) => { const k = keyOf(x); if (seen.has(k)) return; seen.add(k); if (sc.mode === 'filter' && !pick(x).some((v) => nsp(v).includes(sc.want))) return; out.items.push(x); });
+    });
+    out.totalCount = sc.mode === 'filter' || sc.names.length > 1 ? out.items.length : (rs[0] ? Math.max(rs[0].totalCount || 0, out.items.length) : 0);
+    return out;
+  }
 
   // 우리 기관 계약 조회 (기간을 나눠 조회). 목록·최근 계약이 같은 모양으로 요청해 같은 구간은 한 번만 호출됨
   function contractQuery(biz, from, to, mthd, q, progress) {
-    const sc = instScope();
-    return g2bByRange('cntrct', `getCntrctInfoList${BIZ[biz]}PPSSrch`, {
-      inqryDiv: 1, insttDivCd: settings.insttDivCd, insttNm: sc.server, cntrctMthdCd: mthd || '',
+    return instQuery((nm, sc) => g2bByRange('cntrct', `getCntrctInfoList${BIZ[biz]}PPSSrch`, {
+      inqryDiv: 1, insttDivCd: settings.insttDivCd, insttNm: nm, cntrctMthdCd: mthd || '',
       // 공사는 검색 항목 이름이 '공사명(cnstwkNm)'
       [biz === '공사' ? 'cnstwkNm' : 'cntrctNm']: q || '',
-    }, from, to, { dateStyle: 'date', max: sc.test ? 20000 : 3000, progress }).then((r) => {
-      // 구간 경계에서 같은 계약이 두 번 오는 경우 대비
-      const seen = new Set();
-      r.items = r.items.filter((x) => { const k = x.untyCntrctNo || JSON.stringify(x); if (seen.has(k)) return false; seen.add(k); return true; });
-      if (sc.test) { r.items = r.items.filter((x) => contractMine(sc, x)); r.totalCount = r.items.length; }
-      return r;
-    });
+    }, from, to, { dateStyle: 'date', max: sc.mode === 'filter' ? 20000 : 3000, progress }),
+    // 수요기관 기준이면 수요기관 목록 이름도 봄
+    (x) => (settings.insttDivCd === '2' ? [x.cntrctInsttNm, x.dminsttList] : [x.cntrctInsttNm]),
+    // 구간 경계 · 여러 기관 조회에서 같은 계약이 두 번 오는 경우 대비
+    (x) => x.untyCntrctNo || JSON.stringify(x));
   }
 
   async function searchContracts(opts) {
@@ -1442,10 +1481,10 @@
     N.err = null;
     const my = ++N.seq;
     const instKey = settings.insttDivCd === '2' ? 'dminsttNm' : 'ntceInsttNm';
-    const sc = instScope();
     const res = await Promise.allSettled(settings.bizs.map((b) =>
-      g2bByRange('bid', `getBidPblancListInfo${BIZ[b]}PPSSrch`, { inqryDiv: 1, [instKey]: sc.server, bidNtceNm: N.q }, N.from, N.to, { max: sc.test ? 10000 : 1000, progress: b === settings.bizs[0] ? progressIn(box, '공고를 불러오는 중…') : null })
-        .then((r) => r.items.filter((x) => !sc.test || sc.test(x[instKey])).map((x) => Object.assign({ _biz: b }, x)))));
+      instQuery((nm, sc) => g2bByRange('bid', `getBidPblancListInfo${BIZ[b]}PPSSrch`, { inqryDiv: 1, [instKey]: nm, bidNtceNm: N.q }, N.from, N.to, { max: sc.mode === 'filter' ? 10000 : 1000, progress: b === settings.bizs[0] ? progressIn(box, '공고를 불러오는 중…') : null }),
+        (x) => [x[instKey]], (x) => x.bidNtceNo + '|' + x.bidNtceOrd)
+        .then((r) => r.items.map((x) => Object.assign({ _biz: b }, x)))));
     if (my !== N.seq) return;
     const map = new Map();
     const errs = [];
@@ -1467,8 +1506,8 @@
     // 개찰이 지난 공고가 하나도 없으면 낙찰 결과를 조회하지 않음
     if (!(N.items || []).some(openedPast)) { N.winKey = key; N.win = new Map(); N.winFail = false; fillNoticeWinners(); return; }
     N.winKey = key; N.win = null; fillNoticeWinners();
-    const sc = instScope();
-    const res = await Promise.allSettled(settings.bizs.map((b) => g2bByRange('scsbid', `getScsbidListSttus${BIZ[b]}PPSSrch`, { inqryDiv: 1, [instKey]: sc.server }, N.from, N.to, { max: sc.test ? 20000 : 2000 })));
+    const res = await Promise.allSettled(settings.bizs.map((b) => instQuery((nm, sc) => g2bByRange('scsbid', `getScsbidListSttus${BIZ[b]}PPSSrch`, { inqryDiv: 1, [instKey]: nm }, N.from, N.to, { max: sc.mode === 'filter' ? 20000 : 2000 }),
+      (x) => [x[instKey]], (x) => [x.bidNtceNo, x.bidNtceOrd, x.bidClsfcNo, x.rbidNo].join('|'))));
     if (N.winKey !== key) return;
     const m = new Map();
     res.forEach((r) => { if (r.status === 'fulfilled') r.value.items.forEach((w) => { const p = m.get(w.bidNtceNo); if (!p || String(w.bidNtceOrd) + w.rbidNo > String(p.bidNtceOrd) + p.rbidNo) m.set(w.bidNtceNo, w); }); });
@@ -2278,8 +2317,8 @@
         <section class="card">
           <h2>우리 기관</h2>
           <form id="setform" style="display:flex;flex-direction:column;gap:14px" class="form">
-            <label style="width:100%">기관명 (일부만 입력해도 됨 · 예: 논산계룡교육지원청, 계룡중학교)<input type="text" name="insttNm" value="${esc(settings.insttNm)}" required></label>
-            <p class="small muted" style="margin:-4px 0 4px">교육지원청 · 학교는 충청남도교육청 자료에서 이름이 들어간 기관을 찾습니다 (소속 학교 포함). 다른 기관은 나라장터 등록 이름의 앞부분부터 입력하세요 (예: 충청남도 논산시).</p>
+            <label style="width:100%">기관명 (일부만 입력해도 됨 · 예: 논산계룡교육, 계룡중학교, 논산시)<input type="text" name="insttNm" value="${esc(settings.insttNm)}" required></label>
+            <div class="small" id="instscope" style="margin:-4px 0 4px;color:var(--sub)"></div>
             <label style="width:100%">기관 기준<select name="insttDivCd">
               <option value="1" ${settings.insttDivCd === '1' ? 'selected' : ''}>계약기관 · 공고기관 기준 (교육청이 직접 계약·공고한 건)</option>
               <option value="2" ${settings.insttDivCd === '2' ? 'selected' : ''}>수요기관 기준 (교육청 소속 기관이 요청한 건 포함)</option>
@@ -2319,7 +2358,21 @@
       store.set('cne.settings', settings);
       resetData();
       toast('설정을 저장했습니다.');
+      showScope();
     });
+    // 입력한 기관명으로 실제 조회할 범위(정식 기관명)를 보여 줌
+    function showScope() {
+      const box = $('#instscope');
+      if (!box) return;
+      const nm = settings.insttNm;
+      box.innerHTML = '<span class="muted">조회 범위를 확인하는 중…</span>';
+      getScope(nm).then((sc) => {
+        if (!box.isConnected || settings.insttNm !== nm) return;
+        box.innerHTML = sc.mode === 'error' ? `<span style="color:var(--red)">${esc(sc.msg)}</span>`
+          : `조회 범위: <strong>${esc(sc.label)}</strong>${sc.mode === 'prefix' ? ' <span class="muted">(소속 기관 포함)</span>' : ''}${sc.note ? `<br><span class="muted">${esc(sc.note)}</span>` : ''}`;
+      });
+    }
+    showScope();
     $('#setreset').addEventListener('click', () => { settings = Object.assign({}, DEFAULTS, { bizs: DEFAULTS.bizs.slice() }); store.set('cne.settings', settings); resetData(); renderSettings(view, arg); toast('기본값으로 되돌렸습니다.'); });
     if (!admin) return;
     fetch(API + '/api/health').then((r) => r.json()).then((h) => {

@@ -586,20 +586,25 @@
     const names = new Set();
     res.forEach((r) => { if (r.status !== 'fulfilled') return; if (r.value.totalCount > r.value.items.length) broad = true; r.value.items.forEach((x) => { const n = String(x.dminsttNm || '').trim().replace(/\s+/g, ' '); if (n) names.add(n); }); });
     // 정식 이름에서 입력한 글자가 처음 다 들어가는 곳까지를 앞부분으로
-    const pre = new Set();
-    names.forEach((n) => { const seg = n.split(' '); for (let i = 1; i <= seg.length; i++) { const q = seg.slice(0, i).join(' '); if (nsp(q).includes(want)) { pre.add(q); break; } } });
+    const pre = new Map(); // 앞부분 → 그 아래 기관 수
+    names.forEach((n) => { const seg = n.split(' '); for (let i = 1; i <= seg.length; i++) { const q = seg.slice(0, i).join(' '); if (nsp(q).includes(want)) { pre.set(q, (pre.get(q) || 0) + 1); break; } } });
     if (nsp(raw) && !names.size && !EDU_PART.test(raw)) return { mode: 'prefix', names: [raw], label: raw, note: '나라장터 기관 목록에서 찾지 못해 입력한 그대로(앞부분 일치) 조회합니다.' };
-    const list = [...pre].filter((q) => ![...pre].some((o) => o !== q && q.startsWith(o + ' '))).sort();
-    if (!broad && list.length && list.length <= 3) return { mode: 'prefix', names: list, label: list.join(', ') };
+    const keys = [...pre.keys()];
+    const list = keys.filter((q) => !keys.some((o) => o !== q && q.startsWith(o + ' '))).sort();
+    // 고르기 후보: 소속 기관이 많은 순 (상위 이름 아래 기관 수를 합침)
+    const cnt = (q) => keys.filter((o) => o === q || o.startsWith(q + ' ')).reduce((a, o) => a + pre.get(o), 0);
+    const cands = list.map((q) => ({ name: q, n: cnt(q) })).sort((a, b) => b.n - a.n || a.name.localeCompare(b.name)).slice(0, 12);
+    if (!broad && list.length && list.length <= 3) return { mode: 'prefix', names: list, label: list.join(', '), cands: list.length > 1 ? cands : [] };
     const parents = [...new Set(list.map((q) => q.split(' ')[0]))];
-    if (!broad && parents.length && parents.length <= 3) return { mode: 'filter', names: parents, want, label: `${parents.join(', ')} 중 '${raw}'이(가) 들어간 기관 ${list.length}곳` };
-    if (EDU_PART.test(raw)) return { mode: 'filter', names: [DEFAULTS.insttNm], want, label: `${DEFAULTS.insttNm} 중 '${raw}'이(가) 들어간 기관`, note: names.size ? `전국에 '${raw}'이(가) 들어간 기관이 많아 충청남도교육청 안에서만 찾습니다.` : '' };
-    return { mode: 'error', msg: `'${raw}'이(가) 들어간 기관이 너무 많습니다 (${names.size}곳 이상). 이름을 더 자세히 입력하세요. 예: ${[...names].slice(0, 2).join(' / ')}` };
+    if (!broad && parents.length && parents.length <= 3) return { mode: 'filter', names: parents, want, label: `${parents.join(', ')} 중 '${raw}'이(가) 들어간 기관 ${list.length}곳`, cands };
+    if (EDU_PART.test(raw)) return { mode: 'filter', names: [DEFAULTS.insttNm], want, label: `${DEFAULTS.insttNm} 중 '${raw}'이(가) 들어간 기관`, note: names.size ? `전국에 '${raw}'이(가) 들어간 기관이 많아 충청남도교육청 안에서만 찾습니다.` : '', cands };
+    return { mode: 'many', cands, msg: `'${raw}'이(가) 들어간 기관이 ${names.size}곳 이상이라 한 번에 조회할 수 없습니다. 설정에서 아래 기관 중 하나를 고르거나 이름을 더 자세히 입력하세요.` };
   }
   // 범위(sc)의 기관명마다 조회해서 합침. filter 모드면 입력한 이름이 들어간 것만 남김
   async function instQuery(fn, pick, keyOf) {
     const sc = await getScope();
     if (sc.mode === 'error') throw new Error(sc.msg);
+    if (sc.mode === 'many') throw new Error(sc.msg.replace('아래 기관 중 하나', '기관') + ` (예: ${sc.cands.slice(0, 2).map((c) => c.name).join(' / ')})`);
     const rs = await Promise.all(sc.names.map((nm) => fn(nm, sc)));
     const seen = new Set();
     const out = { items: [], totalCount: 0, truncated: false, failed: 0, stale: false };
@@ -2368,8 +2373,11 @@
       box.innerHTML = '<span class="muted">조회 범위를 확인하는 중…</span>';
       getScope(nm).then((sc) => {
         if (!box.isConnected || settings.insttNm !== nm) return;
-        box.innerHTML = sc.mode === 'error' ? `<span style="color:var(--red)">${esc(sc.msg)}</span>`
-          : `조회 범위: <strong>${esc(sc.label)}</strong>${sc.mode === 'prefix' ? ' <span class="muted">(소속 기관 포함)</span>' : ''}${sc.note ? `<br><span class="muted">${esc(sc.note)}</span>` : ''}`;
+        const cands = sc.cands || [];
+        box.innerHTML = (sc.mode === 'error' || sc.mode === 'many' ? `<span style="color:var(--red)">${esc(sc.msg)}</span>`
+          : `조회 범위: <strong>${esc(sc.label)}</strong>${sc.mode === 'prefix' ? ' <span class="muted">(소속 기관 포함)</span>' : ''}${sc.note ? `<br><span class="muted">${esc(sc.note)}</span>` : ''}`)
+          + (cands.length > 1 ? `<div style="margin-top:8px"><span class="muted">${sc.mode === 'many' ? '찾은 기관 (누르면 그 기관으로 저장):' : '한 기관만 보려면 누르세요:'}</span><div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px">${cands.map((c) => `<button type="button" class="btn sm" data-inst="${esc(c.name)}">${esc(c.name)}${c.n > 1 ? ` <span class="muted">(${c.n})</span>` : ''}</button>`).join('')}</div></div>` : '');
+        $$('button[data-inst]', box).forEach((b) => b.addEventListener('click', () => { const f = $('#setform'); f.insttNm.value = b.dataset.inst; f.requestSubmit(); }));
       });
     }
     showScope();

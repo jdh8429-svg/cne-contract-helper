@@ -688,6 +688,12 @@ if (chromium) {
       const label = await page.textContent('#instscope');
       ok(label.includes(want), `[기관명 일부] '${nm}' → 조회 범위 '${want}' 표시 (${label.trim().slice(0, 60)})`);
     }
+    // 많으면 고르기 버튼 → 누르면 그 이름으로 저장
+    await scopeOf('논산'); await page.goto(base + '/#settings'); await page.reload();
+    await page.waitForFunction(() => /조회 범위:|이상이라|확인하지/.test(document.querySelector('#instscope').textContent));
+    await page.click('#instscope button[data-inst="충청남도교육청 충청남도논산계룡교육지원청"]');
+    await page.waitForFunction(() => /조회 범위: 충청남도교육청 충청남도논산계룡교육지원청 \(/.test(document.querySelector('#instscope').textContent));
+    ok(JSON.parse(await page.evaluate(() => localStorage.getItem('cne.settings'))).insttNm === '충청남도교육청 충청남도논산계룡교육지원청', '[기관명 일부] 찾은 기관 버튼을 누르면 그 정식 이름으로 저장');
     await scopeOf('논산'); calls.length = 0;
     await page.goto(base + '/#settings'); await page.reload();
     await page.waitForFunction(() => /조회 범위:|너무 많|확인하지/.test(document.querySelector('#instscope').textContent));

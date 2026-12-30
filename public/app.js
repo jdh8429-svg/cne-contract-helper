@@ -1,6 +1,6 @@
 'use strict';
 /* 충청남도교육청 계약 업무 도우미 - 화면 스크립트
- * 모든 외부 API 호출은 /api/g2b, /api/law (Cloudflare Pages Functions) 를 거칩니다.
+ * 모든 외부 API 호출은 /api/g2b, /api/law (Cloudflare Pages Functions 또는 같은 코드를 감싼 Vercel 함수) 를 거칩니다.
  * 인증키는 서버 환경변수에만 있고 이 파일에는 없습니다.
  * 화면 상태(메뉴·탭·선택한 상세)는 주소(#...)에 기록되어 브라우저 뒤로 가기로 돌아갈 수 있습니다. */
 (function () {
@@ -92,8 +92,10 @@
   }
 
   // ---------- API ----------
-  // GitHub 주소(github.io)에서 열면 화면만 GitHub에 있고, 조회는 Cloudflare 서버(인증키 보관)로 보냄
-  const API = /\.github\.io$/.test(location.hostname) ? 'https://cnecontract.pages.dev' : '';
+  // GitHub 주소(github.io)에서 열면 화면만 GitHub에 있고, 조회는 Vercel 서버(인증키 보관)로 보냄
+  // (일부 기관 PC 필터가 Cloudflare 주소 *.pages.dev 를 막아서 Vercel 주소를 씀)
+  // Cloudflare(pages.dev) · Vercel(vercel.app) 주소에서 열면 같은 주소의 서버를 씀
+  const API = /\.github\.io$/.test(location.hostname) ? 'https://cnecontract.vercel.app' : '';
   // 화면을 보고 있을 때만 실행 (다른 탭 · 화면 꺼짐이면 다시 볼 때 실행) → 안 보는 동안 갱신 호출 없음
   function whenVisible(fn) {
     if (!document.hidden) { fn(); return; }

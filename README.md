@@ -64,3 +64,16 @@ test/              로컬 테스트
 ```
 node test/run.mjs
 ```
+
+## Vercel에도 배포 (기관 PC 필터가 *.pages.dev 를 막을 때)
+
+같은 코드를 Vercel에서도 돌립니다. `api/*.js` 가 `functions/api/*` 를 그대로 감싸 실행합니다.
+
+1. vercel.com → Add New → Project → GitHub 저장소 `cne-contract-helper` 선택
+2. Project Name: `cnecontract` (→ 주소 https://cnecontract.vercel.app), Framework Preset: Other (나머지는 `vercel.json` 설정을 따름)
+3. Environment Variables: `G2B_SERVICE_KEY`, `LAW_OC`, `ADMIN_TOKEN`
+4. Deploy
+
+- 서버 위치: 서울(icn1). 캐시는 Vercel CDN(s-maxage + stale-while-revalidate).
+- github.io 화면은 조회를 https://cnecontract.vercel.app 로 보냅니다(`public/app.js` 의 `API`).
+- 호출 통계는 Cloudflare 주소에서만 기록됩니다.

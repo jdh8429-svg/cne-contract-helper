@@ -248,6 +248,36 @@ console.log('서버 함수');
   delete globalThis.caches;
 }
 
+// Vercel 연결부: 같은 코드가 Vercel 함수로도 돌아가는지 (캐시 저장소 없음, process.env 사용)
+{
+  console.log('\n[Vercel 연결부]');
+  const saved = { ...process.env };
+  Object.assign(process.env, ENV);
+  const vg = await import('../api/g2b.js');
+  const vl = await import('../api/law.js');
+  const vh = await import('../api/health.js');
+  const vs = await import('../api/stats.js');
+  const r1 = await vg.GET(new Request('https://cnecontract.vercel.app/api/g2b?svc=ind&op=getIndstrytyBaseLawrgltInfoList&indstrytyNm=전기'));
+  const j1 = JSON.parse(await r1.text());
+  ok(r1.status === 200 && j1.ok, 'Vercel: 나라장터 조회 정상');
+  ok(r1.headers.get('access-control-allow-origin') === 'https://jdh8429-svg.github.io', 'Vercel: github.io 화면에서 읽을 수 있게 허용(CORS)');
+  ok(/s-maxage=21600, stale-while-revalidate=86400/.test(r1.headers.get('vercel-cdn-cache-control') || ''), `Vercel: 정상 결과는 CDN에 보관 (${r1.headers.get('vercel-cdn-cache-control')})`);
+  ok(!JSON.stringify(j1).includes(KEY), 'Vercel: 인증키가 응답에 없음');
+  const r2 = await vg.GET(new Request('https://cnecontract.vercel.app/api/g2b?svc=bad&op=x'));
+  ok(r2.status === 400 && r2.headers.get('vercel-cdn-cache-control') === 'no-store', 'Vercel: 오류 응답은 CDN에 보관 안 함');
+  const r3 = await vl.GET(new Request('https://cnecontract.vercel.app/api/law?mode=list&query=수의계약'));
+  const t3 = await r3.text();
+  ok(JSON.parse(t3).ok && !t3.includes(OC) && /s-maxage=1800/.test(r3.headers.get('vercel-cdn-cache-control') || ''), 'Vercel: 법제처 조회 정상 · OC 숨김 · CDN 보관');
+  const r4 = await vh.GET(new Request('https://cnecontract.vercel.app/api/health'));
+  ok(JSON.stringify(JSON.parse(await r4.text())) === '{"g2b":true,"law":true}', 'Vercel: 키 설정 확인(health)');
+  const r5 = await vs.GET(new Request('https://cnecontract.vercel.app/api/stats'));
+  ok(JSON.parse(await r5.text()).code === 'NOSTATS', 'Vercel: 통계는 Cloudflare에서 보라고 안내');
+  const o1 = await vg.OPTIONS(new Request('https://cnecontract.vercel.app/api/g2b', { method: 'OPTIONS', headers: { origin: 'https://jdh8429-svg.github.io' } }));
+  const o2 = await vg.OPTIONS(new Request('https://cnecontract.vercel.app/api/g2b', { method: 'OPTIONS', headers: { origin: 'https://evil.example' } }));
+  ok(o1.status === 204 && o2.status === 403, 'Vercel: 허용한 주소만 사전 요청 통과');
+  for (const k of Object.keys(ENV)) if (!(k in saved)) delete process.env[k];
+}
+
 // ---------- 2. 화면 ----------
 let chromium;
 try { chromium = createRequire(import.meta.url)('playwright').chromium; } catch (e) { console.log('\n(playwright 없음 – 화면 테스트 생략)'); }

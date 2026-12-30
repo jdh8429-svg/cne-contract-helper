@@ -371,13 +371,14 @@ if (chromium) {
     ok(await page.locator('#crecent tbody tr').count() > 0, `[${vp.name}] 우리 기관 최근 계약 표시`);
     ok((await page.textContent('#clist a.linkbtn >> nth=0')).includes('급식기구'), `[${vp.name}] 계약 목록 최근순 정렬`);
     await page.click('#clist a.linkbtn >> nth=1');
-    await page.waitForSelector('#cdetail:not([hidden])');
+    await page.waitForSelector('#cdetail');
     ok(/c=2026090000001/.test(page.url()), `[${vp.name}] 계약 상세가 주소에 기록됨`);
+    ok(await page.evaluate(() => { const d = document.querySelector('#cdetail').closest('tr'); const prev = d && d.previousElementSibling; return !!prev && prev.textContent.includes('통합유지관리'); }), `[${vp.name}] 계약 상세가 누른 계약 바로 아래에 열림`);
     await page.goBack();
-    await page.waitForFunction(() => document.querySelector('#cdetail').hidden);
+    await page.waitForFunction(() => !document.querySelector('#cdetail'));
     ok(/#contract/.test(page.url()) && (await page.textContent('#ptitle')) === '계약 관리', `[${vp.name}] 뒤로 가기 → 상세 닫히고 계약 관리 유지`);
     await page.goForward();
-    await page.waitForSelector('#cdetail:not([hidden])');
+    await page.waitForSelector('#cdetail');
     ok(true, `[${vp.name}] 앞으로 가기 → 상세 다시 열림`);
     await page.waitForSelector('#dflowbox .steps');
     ok(await page.locator('#dflowbox .steps li').count() === 5, `[${vp.name}] 계약 상세에 '계약과정 한눈에' 자동 표시`);
@@ -409,7 +410,7 @@ if (chromium) {
     ok(await page.locator('#clist a.linkbtn').count() > 0, `[${vp.name}] 새로 열어도 저장된 목록이 바로 표시`);
     await page.waitForFunction(() => !document.querySelector('#clist .loading'));
     await page.click('#clist a.linkbtn >> nth=1');
-    await page.waitForSelector('#cdetail:not([hidden])');
+    await page.waitForSelector('#cdetail');
 
     await page.click('#cdetail a[href^="#corp/"]');
     await page.waitForSelector('#kresult .banner');
@@ -417,7 +418,7 @@ if (chromium) {
     await page.waitForSelector('#kresult .indref a');
     ok((await page.textContent('#kresult .indref')).includes('소프트웨어 진흥법'), `[${vp.name}] 업체 등록업종에 근거법규 표시`);
     await page.goBack();
-    await page.waitForSelector('#cdetail:not([hidden])');
+    await page.waitForSelector('#cdetail');
     ok((await page.textContent('#ptitle')) === '계약 관리', `[${vp.name}] 업체 확인에서 뒤로 가기 → 계약 상세로 복귀`);
     await page.goForward();
     await page.waitForSelector('#kresult .banner');

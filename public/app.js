@@ -526,7 +526,6 @@
         <p class="small muted" style="margin:10px 0 0">${esc(settings.insttDivCd === '2' ? '수요기관' : '계약기관')}: ${esc(settings.insttNm)} · 기관은 설정에서 바꿀 수 있습니다. · 한 번에 최대 1년까지 조회 (기간이 길수록 오래 걸립니다)</p>
         <div id="clist" style="margin-top:12px"></div>
       </section>
-      <section class="card" id="cdetail" hidden></section>
       <section class="card">
         <div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap">
           <h2>우리 기관 최근 계약 <span class="small muted" style="font-weight:400" id="crlabel">${recentLabel()}</span></h2>
@@ -606,9 +605,9 @@
     C.sel = sel || null;
     if (sel) C.page = Math.floor(items.indexOf(sel) / 20) + 1;
     drawContracts();
+    // 상세는 누른 계약 바로 아래 줄에 펼침 (drawContracts가 그림)
     const box = $('#cdetail');
-    if (!box) return;
-    if (sel) { drawDetail(sel); if (reveal) revealIfNew(box); } else { box.hidden = true; box.innerHTML = ''; }
+    if (box && reveal) revealIfNew(box.closest('tr') || box);
   }
 
   function drawContracts() {
@@ -632,7 +631,8 @@
             <td><a class="linkbtn" href="${esc(hashOf('contract', '', { biz: C.biz, c: c.untyCntrctNo }))}">${esc(c.cntrctNm)}</a></td>
             <td><span class="corpname" style="display:inline-block">${esc(corp)}</span></td><td class="num">${won(c.totCntrctAmt || c.thtmCntrctAmt)}</td>
             <td class="nw">${esc(dateOnly(c.cntrctCnclsDate))}</td><td>${esc(c.cntrctCnclsMthdNm || '-')}</td>
-            <td class="nw">${ext(c.cntrctDtlInfoUrl || c.cntrctInfoUrl)}</td></tr>`;
+            <td class="nw">${ext(c.cntrctDtlInfoUrl || c.cntrctInfoUrl)}</td></tr>
+            ${C.sel === c ? '<tr class="detailrow"><td colspan="6"><div id="cdetail" class="inlinedetail"></div></td></tr>' : ''}`;
         }).join('')}</tbody>
       </table></div>
       <div class="pager">
@@ -642,6 +642,7 @@
       </div>`;
     $('#cprev').addEventListener('click', () => { C.page--; drawContracts(); $('#clist').scrollIntoView({ block: 'start' }); });
     $('#cnext').addEventListener('click', () => { C.page++; drawContracts(); $('#clist').scrollIntoView({ block: 'start' }); });
+    if (C.sel && $('#cdetail')) drawDetail(C.sel);
   }
 
   function lawKeywordFor(method) {
@@ -656,7 +657,7 @@
 
   function drawDetail(c) {
     const box = $('#cdetail');
-    box.hidden = false;
+    if (!box) return;
     const corps = parseCorpList(c.corpList);
     const kw = lawKeywordFor(c.cntrctCnclsMthdNm);
     box.innerHTML = `

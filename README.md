@@ -76,4 +76,4 @@ node test/run.mjs
 
 - 서버 위치: 서울(icn1). 캐시는 Vercel CDN(s-maxage + stale-while-revalidate).
 - github.io 화면은 조회를 https://cnecontract.vercel.app 로 보냅니다(`public/app.js` 의 `API`).
-- 호출 통계는 Cloudflare 주소에서만 기록됩니다.
+- 호출 통계: Vercel 프로젝트 → Storage에서 Upstash Redis(무료)를 연결하면 `KV_REST_API_URL` · `KV_REST_API_TOKEN` 이 자동으로 들어가고, Vercel 호출도 API별로 기록됩니다(ADMIN_TOKEN 필요). Cloudflare에도 같은 두 값을 넣으면 두 서버 기록이 Redis 한곳에 합쳐집니다.

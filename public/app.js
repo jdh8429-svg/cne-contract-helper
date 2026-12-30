@@ -2255,12 +2255,12 @@
           <div id="health">${loading()}</div>
           <div class="btns" style="margin-top:12px"><button type="button" class="btn" id="htest">실제 조회로 연결 테스트</button></div>
           <div id="htestres" style="margin-top:10px"></div>
-          <p class="small muted" style="margin:12px 0 0">인증키는 이 화면이나 브라우저에 저장되지 않고, Cloudflare 환경변수에만 있습니다.</p>
+          <p class="small muted" style="margin:12px 0 0">인증키는 이 화면이나 브라우저에 저장되지 않고, 서버(Cloudflare · Vercel) 환경변수에만 있습니다.</p>
         </section>
         <section class="card">
           <h2>API 호출 통계 <span class="badge">관리자 전용</span></h2>
           <form class="form" id="stform" autocomplete="off">
-            <label class="grow">관리자 토큰<input type="password" name="tok" value="${esc(store.get('cne.admintok', ''))}" placeholder="Cloudflare에 넣은 ADMIN_TOKEN 값" autocomplete="off"></label>
+            <label class="grow">관리자 토큰<input type="password" name="tok" value="${esc(store.get('cne.admintok', ''))}" placeholder="서버(Cloudflare · Vercel)에 넣은 ADMIN_TOKEN 값" autocomplete="off"></label>
             <label>기간<select name="days"><option value="1">오늘</option><option value="7" selected>최근 7일</option><option value="31">최근 31일</option></select></label>
             <label class="chk"><input type="checkbox" name="keep" ${store.get('cne.admintok', '') ? 'checked' : ''}>이 브라우저에 기억</label>
             <button class="btn primary" type="submit">통계 보기</button>
@@ -2332,7 +2332,10 @@
     const pctSaved = up + hit ? Math.round((hit / (up + hit)) * 100) : 0;
     const svcRows = Object.entries(bySvc).sort((a, b) => b[1].up - a[1].up);
     const opRows = Object.values(byOp).sort((a, b) => b.up - a.up).slice(0, 15);
+    const where = j.source === 'redis' ? 'Redis 저장소 (Vercel · Cloudflare 중 연결된 서버 합계)' : 'Cloudflare 캐시 (cnecontract.pages.dev로 들어온 조회만)';
+    const srvName = API ? 'Vercel 서버 (github.io 주소)' : (/vercel\.app$/.test(location.hostname) ? 'Vercel 서버' : 'Cloudflare 서버');
     out.innerHTML = `
+      <p class="small muted" style="margin:0 0 10px">조회한 서버: ${esc(srvName)} · 기록 위치: ${esc(where)}${/Vercel/.test(srvName) ? '<br>Vercel은 CDN이 바로 돌려준 저장본 응답은 세지 못해, 저장본 응답 수가 실제보다 적게 나옵니다.' : ''}</p>
       <div class="stats">
         <div class="card stat"><div class="small muted">나라장터 · 법제처 실제 호출</div><strong>${up.toLocaleString()}회</strong></div>
         <div class="card stat"><div class="small muted">저장본으로 바로 응답</div><strong>${hit.toLocaleString()}회</strong></div>

@@ -26,8 +26,11 @@ export function cdnSeconds(res) {
 export function wrap(handler) {
   const GET = async (request) => {
     let res;
+    // 응답 뒤에 할 일(통계 기록 등)은 모아 두었다가 응답 전에 최대 1.5초까지 기다림
+    const later = [];
     try {
-      res = await handler({ request, env: process.env, waitUntil: () => {} });
+      res = await handler({ request, env: process.env, waitUntil: (p) => later.push(p) });
+      if (later.length) await Promise.race([Promise.allSettled(later), new Promise((r) => setTimeout(r, 1500))]);
     } catch (e) {
       res = new Response(JSON.stringify({ ok: false, code: 'SERVER', msg: '서버 처리 중 오류가 발생했습니다. 잠시 후 다시 시도하세요.' }), { status: 500, headers: { 'content-type': 'application/json; charset=utf-8' } });
     }

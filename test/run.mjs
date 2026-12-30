@@ -270,8 +270,37 @@ console.log('서버 함수');
   ok(JSON.parse(t3).ok && !t3.includes(OC) && /s-maxage=1800/.test(r3.headers.get('vercel-cdn-cache-control') || ''), 'Vercel: 법제처 조회 정상 · OC 숨김 · CDN 보관');
   const r4 = await vh.GET(new Request('https://cnecontract.vercel.app/api/health'));
   ok(JSON.stringify(JSON.parse(await r4.text())) === '{"g2b":true,"law":true}', 'Vercel: 키 설정 확인(health)');
-  const r5 = await vs.GET(new Request('https://cnecontract.vercel.app/api/stats'));
-  ok(JSON.parse(await r5.text()).code === 'NOSTATS', 'Vercel: 통계는 Cloudflare에서 보라고 안내');
+  const T = { 'x-admin-token': ENV.ADMIN_TOKEN };
+  const r5 = await vs.GET(new Request('https://cnecontract.vercel.app/api/stats', { headers: T }));
+  ok(JSON.parse(await r5.text()).code === 'NOSTORE', 'Vercel: 통계 저장소가 없으면 연결하라고 안내');
+  // 가짜 Upstash Redis (REST pipeline)
+  const hashes = new Map(); const seen = [];
+  const prevFetch = globalThis.fetch;
+  globalThis.fetch = async (url, opt) => {
+    if (!String(url).startsWith('https://fake-redis.upstash.io')) return prevFetch(url, opt);
+    seen.push({ url: String(url), auth: opt.headers.authorization });
+    const out = JSON.parse(opt.body).map(([cmd, key, f, n]) => {
+      const h = hashes.get(key) || new Map(); hashes.set(key, h);
+      if (cmd === 'HINCRBY') { h.set(f, (h.get(f) || 0) + Number(n)); return { result: h.get(f) }; }
+      if (cmd === 'HGETALL') return { result: [...h].flatMap(([a, b]) => [a, String(b)]) };
+      return { result: 1 };
+    });
+    return new Response(JSON.stringify(out), { status: 200 });
+  };
+  process.env.KV_REST_API_URL = 'https://fake-redis.upstash.io'; process.env.KV_REST_API_TOKEN = 'redis-tok';
+  const UR = 'https://cnecontract.vercel.app/api/g2b?svc=ind&op=getIndstrytyBaseLawrgltInfoList&indstrytyNm=통계확인';
+  await vg.GET(new Request(UR)); await vg.GET(new Request(UR));
+  await vl.GET(new Request('https://cnecontract.vercel.app/api/law?mode=list&query=통계확인'));
+  const r6 = await vs.GET(new Request('https://cnecontract.vercel.app/api/stats?days=1', { headers: T }));
+  const j6 = JSON.parse(await r6.text());
+  const rw = (j6.days && j6.days[0].rows) || {};
+  ok(j6.ok && j6.source === 'redis' && rw['ind|getIndstrytyBaseLawrgltInfoList'].up === 2 && rw['law|list'].up === 1, `Vercel: Redis에 API별 호출 수 기록 (${JSON.stringify(rw)})`);
+  ok(seen.every((x) => x.url.endsWith('/pipeline') && x.auth === 'Bearer redis-tok'), 'Vercel: Redis는 HTTPS pipeline · 토큰 머리글로만 호출');
+  const r7 = await vs.GET(new Request('https://cnecontract.vercel.app/api/stats', { headers: { 'x-admin-token': 'wrong' } }));
+  ok(JSON.parse(await r7.text()).code === 'DENIED', 'Vercel: 통계도 관리자 토큰이 틀리면 차단');
+  ok(!JSON.stringify(j6).includes('redis-tok'), 'Vercel: Redis 토큰은 응답에 없음');
+  globalThis.fetch = prevFetch;
+  delete process.env.KV_REST_API_URL; delete process.env.KV_REST_API_TOKEN;
   const o1 = await vg.OPTIONS(new Request('https://cnecontract.vercel.app/api/g2b', { method: 'OPTIONS', headers: { origin: 'https://jdh8429-svg.github.io' } }));
   const o2 = await vg.OPTIONS(new Request('https://cnecontract.vercel.app/api/g2b', { method: 'OPTIONS', headers: { origin: 'https://evil.example' } }));
   ok(o1.status === 204 && o2.status === 403, 'Vercel: 허용한 주소만 사전 요청 통과');
@@ -288,7 +317,10 @@ if (chromium) {
     const u = new URL(req.url, 'http://localhost');
     const mod = { '/api/g2b': g2b, '/api/law': law, '/api/health': health, '/api/stats': stats }[u.pathname];
     if (mod) {
+      // 통계 화면: 저장소(Cloudflare 캐시) 흉내 (통계 요청에만, 다른 조회 캐시에는 영향 없음)
+      if (mod === stats) globalThis.caches = { default: { match: async () => undefined, put: async () => {} } };
       const r = await mod.onRequestGet({ request: new Request(u.href, { headers: req.headers['x-admin-token'] ? { 'x-admin-token': req.headers['x-admin-token'] } : {} }), env: ENV, waitUntil() {} });
+      if (mod === stats) delete globalThis.caches;
       res.writeHead(r.status, Object.fromEntries(r.headers));
       res.end(await r.text());
       return;

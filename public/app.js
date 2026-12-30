@@ -679,8 +679,9 @@
         <tbody>${corps.length ? corps.map((p) => `<tr><td>${esc(p.name)}</td><td>${esc(p.kind)} ${esc(p.way)}</td><td class="nw">${esc(p.share ? p.share + '%' : '-')}</td><td class="nw">${esc(p.bizno)}</td>
           <td class="nw">${p.bizno ? `<a class="btn sm" href="#corp/${esc(p.bizno)}">업체 확인 · 제재 여부</a>` : ''}</td></tr>`).join('') : '<tr><td colspan="5" class="muted">업체 정보가 없습니다.</td></tr>'}</tbody>
       </table></div>
+      <div id="dflowbox" data-cno="${esc(c.untyCntrctNo || '')}"></div>
       <div class="btns" style="margin-top:14px">
-        <button type="button" class="btn" id="dflow">공고 → 계약 흐름 보기</button>
+        <button type="button" class="btn" id="dflow">공고 → 계약 흐름 (날짜순)</button>
         <button type="button" class="btn" id="dhist">계약 변경이력</button>
         <a class="btn" href="${esc(hashOf('law', kw))}">'${esc(kw)}' 관련 법령해석</a>
         <button type="button" class="btn" id="dsave">보관함에 저장</button>
@@ -690,6 +691,25 @@
     $('#dsave').addEventListener('click', () => saveItem({ kind: '계약', key: c.untyCntrctNo, name: c.cntrctNm, link: c.cntrctDtlInfoUrl || '' }));
     $('#dflow').addEventListener('click', () => loadFlow(c));
     $('#dhist').addEventListener('click', () => loadContractHistory(c));
+    showContractFlow(c);
+  }
+
+  // 계약 상세 안에 '계약과정 한눈에'(발주계획 · 사전규격 · 입찰공고(첨부 문서) · 낙찰 · 계약)를 바로 펼침 — 유사사업 찾기와 같은 화면
+  async function showContractFlow(c) {
+    const box = $('#dflowbox');
+    if (!box) return;
+    const mine = () => box.isConnected && box.dataset.cno === String(c.untyCntrctNo || '');
+    const bidNo = bidNoOf(c.ntceNo);
+    if (!bidNo) { box.innerHTML = `<div class="sub"><p class="small muted" style="margin:0">공고번호가 없는 계약이라 계약과정(공고 · 낙찰 · 첨부 문서)을 보여 줄 수 없습니다. (수의계약 등 공고 없이 체결된 계약)</p></div>`; return; }
+    box.innerHTML = `<div class="sub flow">${loading('계약과정과 공고 문서를 불러오는 중…')}</div>`;
+    let n = null, err = '';
+    try {
+      const r = await g2b('bid', `getBidPblancListInfo${BIZ[c._biz || C.biz]}`, { inqryDiv: 2, bidNtceNo: bidNo, numOfRows: 10 });
+      n = r.items.sort((a, b) => String(b.bidNtceOrd).localeCompare(String(a.bidNtceOrd)))[0] || null;
+    } catch (e) { err = e.message; }
+    if (!mine()) return;
+    if (!n) { box.innerHTML = `<div class="sub">${err ? errBox('공고 조회 실패: ' + err) : `<p class="small muted" style="margin:0">연결된 입찰공고(${esc(bidNo)})를 찾지 못했습니다. (수의계약 등 공고 없이 체결된 계약일 수 있습니다)</p>`}</div>`; return; }
+    openFlow(n, box, c._biz || C.biz, C.flowStep && C.flowFor === c.untyCntrctNo ? C.flowStep : '', (st) => { C.flowStep = st.step; C.flowFor = c.untyCntrctNo; });
   }
 
   async function loadFlow(c) {
@@ -2353,9 +2373,9 @@
   // 라우팅
   // =====================================================================
   const ROUTES = [
+    { id: 'similar', label: '유사사업 찾기', sub: '다른 기관의 비슷한 사업 · 문서 · 금액 참고', render: renderSimilar },
     { id: 'contract', label: '계약 관리', sub: '계약 목록 · 변경이력 · 공고→계약 추적', render: renderContract, update: updateContract },
     { id: 'corp', label: '업체 확인', sub: '업체 정보 · 업종 · 공급물품 · 부정당제재 확인', render: renderCorp },
-    { id: 'similar', label: '유사사업 찾기', sub: '다른 기관의 비슷한 사업 · 문서 · 금액 참고', render: renderSimilar },
     { id: 'notice', label: '공고 준비 · 확인', sub: '우리 기관 공고 · 입찰조건 · 정정이력', render: renderNotice, update: updateNotice },
     { id: 'law', label: '법령 · 해석 찾기', sub: '조달청 법령해석 · 업종별 근거법규', render: renderLaw, update: updateLaw },
     { id: 'goods', label: '물품 · 나라장터 쇼핑몰', sub: '나라장터 쇼핑몰 상품 · 납품요구 실적 · 물품분류 · 규격', render: renderGoods },
@@ -2436,6 +2456,6 @@
 
   if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
   window.addEventListener('hashchange', route);
-  if (!location.hash) history.replaceState(null, '', '#contract');
+  if (!location.hash) history.replaceState(null, '', '#similar');
   route();
 })();

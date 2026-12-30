@@ -345,8 +345,12 @@ if (chromium) {
     await page.route(/(shop|img)\.g2b\.go\.kr/, (r) => r.fulfill({ status: 200, contentType: 'image/gif', body: Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64') }));
     const shot = (n) => page.screenshot({ path: path.join(shots, `${vp.name}-${n}.png`), fullPage: true });
 
-    calls.length = 0;
     await page.goto(base + '/');
+    await page.waitForSelector('#sform');
+    ok(/#similar$/.test(page.url()) && (await page.textContent('#ptitle')) === '유사사업 찾기', `[${vp.name}] 첫 화면은 유사사업 찾기`);
+    ok((await page.getAttribute('#nav a >> nth=0', 'href')) === '#similar', `[${vp.name}] 메뉴 맨 위가 유사사업 찾기`);
+    calls.length = 0;
+    await page.goto(base + '/#contract');
     await page.waitForSelector('#clist table');
     await page.waitForSelector('#crecent table');
     {
@@ -375,6 +379,12 @@ if (chromium) {
     await page.goForward();
     await page.waitForSelector('#cdetail:not([hidden])');
     ok(true, `[${vp.name}] 앞으로 가기 → 상세 다시 열림`);
+    await page.waitForSelector('#dflowbox .steps');
+    ok(await page.locator('#dflowbox .steps li').count() === 5, `[${vp.name}] 계약 상세에 '계약과정 한눈에' 자동 표시`);
+    await page.click('#dflowbox button[data-step="bid"]');
+    await page.waitForSelector('#dflowbox [data-eorder]');
+    ok((await page.textContent('#dflowbox .stepbody')).includes('R26BK00000101'), `[${vp.name}] 계약과정: 입찰공고 단계(공고 문서 · e발주 문서) 보기`);
+    ok(/#contract/.test(page.url()), `[${vp.name}] 계약과정 단계를 눌러도 계약 관리에 머묾`);
     await page.click('#dflow');
     await page.waitForSelector('#dsub .timeline');
     ok(await page.locator('#dsub .timeline li').count() >= 4, `[${vp.name}] 공고→계약 흐름`);
@@ -594,7 +604,7 @@ if (chromium) {
       await shot('9-goods');
       // 사이트 이름 누르면 입력 내용 초기화 + 첫 화면
       await page.click('.brand');
-      await page.waitForSelector('#clist');
+      await page.waitForSelector('#sform');
       ok(!page.url().includes('#goods') && !String(await page.evaluate(() => sessionStorage.getItem('cne.last'))).includes('goods'), `[${vp.name}] 사이트 이름 → 초기화 후 첫 화면`);
       await page.click('#nav a[href="#goods"]');
       await page.waitForSelector('#shform');
@@ -656,7 +666,7 @@ if (chromium) {
     const page = await ctx.newPage();
     await page.route(/fonts\.(googleapis|gstatic)\.com/, (r) => r.fulfill({ status: 200, contentType: 'text/css', body: '' }));
     calls.length = 0;
-    await page.goto(base + '/');
+    await page.goto(base + '/#contract');
     await page.waitForSelector('#clist table');
     await page.waitForSelector('#crecent table');
     ok(!(await page.locator('#clist .err, #crecent .err').count()), '[7일 제한] 31일 거절 → 7일씩 나눠 정상 조회');
